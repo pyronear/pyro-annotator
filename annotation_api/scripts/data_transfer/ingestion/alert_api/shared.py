@@ -29,7 +29,9 @@ from rich.console import Console
 from app.clients.annotation_api import (
     get_auth_token,
     create_sequence,
+    update_sequence_platform_detections_count,
     update_sequence_temporal_score,
+    set_detection_crop,
     create_detection_from_bucket_key,
     create_detection_from_url,
     list_detections,
@@ -203,6 +205,7 @@ def transform_sequence_data(record: dict, source_api: str = "pyronear_french") -
         "temporal_model_score": record.get("sequence_temporal_model_score"),
         "temporal_model_version": record.get("sequence_temporal_model_version"),
         "temporal_api_version": record.get("sequence_temporal_api_version"),
+        "platform_detections_count": record.get("sequence_detections_count"),
         "lat": record["camera_lat"],
         "lon": record["camera_lon"],
         "azimuth": azimuth,
@@ -429,6 +432,16 @@ def _find_existing_detection(
     the sequence's detections (a sequence holds at most ~frames-limit rows)
     and match client-side.
     """
+    for item in _list_sequence_detections(annotation_api_url, auth_token, sequence_id):
+        if item.get("alert_api_id") == alert_api_id:
+            return item
+    return None
+
+
+def _list_sequence_detections(
+    annotation_api_url: str, auth_token: str, sequence_id: int
+) -> List[dict]:
+    items: List[dict] = []
     page = 1
     while True:
         response = list_detections(
@@ -438,12 +451,104 @@ def _find_existing_detection(
             page=page,
             size=100,
         )
-        for item in response.get("items", []):
-            if item.get("alert_api_id") == alert_api_id:
-                return item
+        items.extend(response.get("items", []))
         if page >= response.get("pages", 1):
-            return None
+            return items
         page += 1
+
+
+def _record_crop(record: dict) -> Optional[dict]:
+    """The platform crop of this record's box, or None.
+
+    Matched on exact coordinates. A lane box the object split merged from two
+    detector boxes matches no crop, and the UI keeps its own crop for it.
+    """
+    boxes = record.get("detection_bboxes") or []
+    if len(boxes) != 1:
+        return None
+    coords = tuple(boxes[0][:4])
+    for crop in record.get("detection_crops") or []:
+        if tuple(crop["box"]) == coords:
+            return crop
+    return None
+
+
+def _attach_crop(
+    annotation_api_url: str,
+    auth_token: str,
+    detection: dict,
+    record: dict,
+    force_url: bool,
+) -> None:
+    """Store the record's platform crop on the detection unless it has one.
+
+    Never raises and never retries: a missing crop only costs the UI its
+    sharper loop, and re-running the import over the same dates fills it in.
+    """
+    crop = _record_crop(record)
+    if crop is None or detection.get("crop_bucket_key"):
+        return
+    source_key = None if force_url else crop.get("bucket_key")
+    source_url = None if source_key else crop.get("url")
+    if not source_key and not source_url:
+        return
+    try:
+        set_detection_crop(
+            annotation_api_url,
+            auth_token,
+            detection["id"],
+            source_key=source_key,
+            source_url=source_url,
+        )
+    except AnnotationAPIError as exc:
+        logging.warning(
+            f"Could not store the crop of detection {record['detection_id']}: {exc}"
+        )
+
+
+def _backfill_existing_sequence(
+    annotation_api_url: str,
+    auth_token: str,
+    sequence_data: dict,
+    sequence_records: List[dict],
+    force_url: bool,
+) -> None:
+    """Fill the platform detections count and crops of an already-imported lane.
+
+    Never raises: a failed backfill must not abort an import.
+    """
+    count = sequence_data.get("platform_detections_count")
+    with_crop = [r for r in sequence_records if _record_crop(r) is not None]
+    if count is None and not with_crop:
+        return
+    try:
+        sequence = update_sequence_platform_detections_count(
+            annotation_api_url,
+            auth_token,
+            {
+                "source_api": sequence_data["source_api"],
+                "alert_api_id": sequence_data["alert_api_id"],
+                "platform_detections_count": count,
+            },
+        )
+        if not with_crop:
+            return
+        existing = {
+            d["alert_api_id"]: d
+            for d in _list_sequence_detections(
+                annotation_api_url, auth_token, sequence["id"]
+            )
+        }
+        for record in with_crop:
+            detection = existing.get(record["detection_id"])
+            if detection is not None:
+                _attach_crop(
+                    annotation_api_url, auth_token, detection, record, force_url
+                )
+    except AnnotationAPIError as exc:
+        logging.warning(
+            f"Backfill failed for alert_api_id={sequence_data['alert_api_id']}: {exc}"
+        )
 
 
 def _process_single_detection(
@@ -510,6 +615,9 @@ def _process_single_detection(
                 )
 
             logging.debug(f"Created detection with ID: {annotation_detection['id']}")
+            _attach_crop(
+                annotation_api_url, auth_token, annotation_detection, record, force_url
+            )
             result["success"] = True
             result["annotation_detection_id"] = annotation_detection["id"]
             result["xyxyns"] = [
@@ -543,6 +651,9 @@ def _process_single_detection(
                     logging.info(
                         f"Detection {record['detection_id']} already exists "
                         f"as annotation detection {existing['id']} — reusing it"
+                    )
+                    _attach_crop(
+                        annotation_api_url, auth_token, existing, record, force_url
                     )
                     result["success"] = True
                     result["annotation_detection_id"] = existing["id"]
@@ -677,6 +788,13 @@ def post_sequence_to_annotation_api(
             # `make import-alert-api` over a past range a backfill.
             refresh_status = _refresh_temporal_score(
                 annotation_api_url, auth_token, sequence_data, first_record
+            )
+            _backfill_existing_sequence(
+                annotation_api_url,
+                auth_token,
+                sequence_data,
+                sequence_records,
+                force_url,
             )
             return {
                 "success": False,

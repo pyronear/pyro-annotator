@@ -133,6 +133,12 @@ Just run that day again (`DATE_FROM=2026-10-08 DATE_END=2026-10-08`). Running a
 day that is already imported creates no duplicates: existing sequences are
 skipped.
 
+A re-run also fills in what an earlier import did not keep: the platform's
+temporal score, its detection count for the alert, and the platform crop of
+each box (the 224x224 image the camera cuts from the full-resolution frame).
+The classify page plays these crops instead of cropping the stored frame when
+every image of an object has one.
+
 ## 7. Annotate
 
 Open the annotation app (http://localhost:3000 for a local one) and log in.

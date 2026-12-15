@@ -101,6 +101,8 @@ The range is processed **one day at a time**: a day is fetched, scored, imported
 
 Before importing, each sequence's fetched frames go through the released `pyronear/temporal-model` (HF release `TEMPORAL_MODEL_VERSION`, default `v0.6.0`; torch deps in the opt-in `uv` group `temporal`), and only sequences scoring above `MIN_TEMPORAL_SCORE` (default `0.2`; empty disables) are imported.
 
+Each detection also keeps the platform's own crop of its box (`crop_url`, 224x224, cut on the camera from the full-resolution frame) and each sequence the platform's detection count for the alert. Re-running the import over a past range backfills both on sequences that already exist.
+
 All endpoints are configurable: `ALERT_API_URL` (source; any alert API, `SOURCE_API` required unless it is alertapi/apicenia) and `REMOTE_API` (target annotation API). Step-by-step tutorial: `annotation_api/docs/alert-import-tutorial.md`. Another alert API into a local stack (e.g. CENIA):
 
 ```bash

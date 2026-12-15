@@ -104,6 +104,9 @@ def to_record(
         # Sequence metadata
         "sequence_id": sequence["id"],
         "sequence_is_wildfire": sequence.get("is_wildfire"),
+        # Detection rows the platform holds for the alert; the import keeps
+        # only the first ones. `.get` because an older alert API omits it.
+        "sequence_detections_count": sequence.get("detections_count"),
         # Platform temporal-model verdict for this sequence's tracked object.
         # `.get` (not `[...]`) because an older alert API omits these keys.
         "sequence_temporal_model_score": sequence.get("temporal_model_score"),

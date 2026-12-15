@@ -255,5 +255,5 @@ def list_sequence_detections(
         list[dict]: A list of dictionaries containing detection information.
     """
     desc_str = "true" if desc else "false"
-    url = f"{api_endpoint}/api/v1/sequences/{sequence_id}/detections?limit={limit}&desc={desc_str}"
+    url = f"{api_endpoint}/api/v1/sequences/{sequence_id}/detections?limit={limit}&desc={desc_str}&with_crop=true"
     return api_get(route=url, access_token=access_token)
