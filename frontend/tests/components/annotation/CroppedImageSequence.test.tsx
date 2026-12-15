@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import CroppedImageSequence from '@/components/annotation/CroppedImageSequence';
 import { BoundingBox } from '@/types/api';
+import { apiClient } from '@/services/api';
 
 vi.mock('@/services/api', () => ({
   apiClient: {
@@ -270,6 +271,37 @@ describe('CroppedImageSequence', () => {
           expect.closeTo(236.25, 3)
         )
       );
+    });
+  });
+
+  describe('platform crops', () => {
+    afterEach(() => {
+      vi.mocked(apiClient.getDetectionImageUrl).mockResolvedValue({
+        url: 'http://img.test/1.jpg',
+      });
+    });
+
+    it('plays the platform crops whole, without zoom, when every frame has one', async () => {
+      vi.mocked(apiClient.getDetectionImageUrl).mockResolvedValue({
+        url: 'http://img.test/1.jpg',
+        crop_url: 'http://img.test/crop.jpg',
+      });
+      render(<CroppedImageSequence bboxes={BBOXES} sequenceId={9} preferPlatformCrop />);
+      await waitFor(() => expect(ctx2d.drawImage).toHaveBeenCalled());
+
+      expect(ctx2d.drawImage).toHaveBeenLastCalledWith(expect.anything(), 0, 0, 840, 840);
+      expect(screen.getByLabelText('Zoom in')).not.toBeVisible();
+    });
+
+    it('keeps cropping the frame when a single platform crop is missing', async () => {
+      vi.mocked(apiClient.getDetectionImageUrl)
+        .mockResolvedValueOnce({ url: 'http://img.test/1.jpg', crop_url: 'http://img.test/c.jpg' })
+        .mockResolvedValueOnce({ url: 'http://img.test/2.jpg', crop_url: null });
+      render(<CroppedImageSequence bboxes={BBOXES} sequenceId={9} preferPlatformCrop />);
+      await waitFor(() => expect(ctx2d.drawImage).toHaveBeenCalled());
+
+      expect(ctx2d.drawImage.mock.lastCall).toHaveLength(9);
+      expect(screen.getByLabelText('Zoom in')).toBeVisible();
     });
   });
 });

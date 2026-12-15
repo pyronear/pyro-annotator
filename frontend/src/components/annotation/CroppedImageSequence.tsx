@@ -36,6 +36,13 @@ interface CroppedImageSequenceProps {
    * screen. Raising the ceiling means raising `CANVAS_RES` with it.
    */
   maxSize?: string;
+  /**
+   * Play the platform's own crops (cut on the camera from the full-resolution
+   * frame) instead of cropping the stored frame here. Used only when every
+   * frame has one — mixing the two framings in a loop would make it jump.
+   * Their position in the frame is unknown, so no boxes and no zoom.
+   */
+  preferPlatformCrop?: boolean;
   className?: string;
   /**
    * Reports the loop's position: fired when the loop (re)starts at index 0
@@ -58,9 +65,14 @@ export default function CroppedImageSequence({
   accentColor,
   showBoxes = false,
   maxSize,
+  preferPlatformCrop = false,
   className = '',
   onFrameChange,
 }: CroppedImageSequenceProps) {
+  const [usingPlatformCrop, setUsingPlatformCrop] = useState(false);
+  // Frame list whose platform crops failed to load: that list falls back to
+  // the frame crop for good, rather than retrying the same broken URLs.
+  const [failedCropKey, setFailedCropKey] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [images, setImages] = useState<ImageData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -140,6 +152,7 @@ export default function CroppedImageSequence({
             const response = await apiClient.getDetectionImageUrl(bbox.detection_id);
             return {
               url: response.url,
+              cropUrl: response.crop_url ?? '',
               loaded: false,
               error: false,
             };
@@ -147,14 +160,22 @@ export default function CroppedImageSequence({
             // Failed to fetch image for detection
             return {
               url: '',
+              cropUrl: '',
               loaded: false,
               error: true,
             };
           }
         });
 
-        const imageResults = await Promise.all(imagePromises);
+        const fetched = await Promise.all(imagePromises);
         if (cancelled) return;
+        const useCrops =
+          preferPlatformCrop && failedCropKey !== frameKey && fetched.every(image => image.cropUrl);
+        const imageResults: ImageData[] = fetched.map(({ cropUrl, ...image }) => ({
+          ...image,
+          url: useCrops ? cropUrl : image.url,
+        }));
+        setUsingPlatformCrop(useCrops);
         setImages(imageResults);
 
         // Start preloading images
@@ -172,6 +193,10 @@ export default function CroppedImageSequence({
             };
             img.onerror = () => {
               if (cancelled) return;
+              if (useCrops) {
+                setFailedCropKey(frameKey);
+                return;
+              }
               setImages(prev =>
                 prev.map((item, i) => (i === index ? { ...item, error: true } : item))
               );
@@ -193,7 +218,7 @@ export default function CroppedImageSequence({
     };
     // `bboxes` is read through the closure on purpose — see `frameKey` above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frameKey, sequenceId]);
+  }, [frameKey, sequenceId, preferPlatformCrop, failedCropKey]);
 
   // `frameKey` in the deps re-reports index 0 when the frame list changes
   // (the reset effect sets the index to 0, which alone would not re-fire if
@@ -261,6 +286,10 @@ export default function CroppedImageSequence({
       canvas.height = CANVAS_RES;
     }
     ctx.clearRect(0, 0, CANVAS_RES, CANVAS_RES);
+    if (usingPlatformCrop) {
+      ctx.drawImage(img, 0, 0, CANVAS_RES, CANVAS_RES);
+      return;
+    }
     ctx.drawImage(img, crop.x, crop.y, crop.size, crop.size, 0, 0, CANVAS_RES, CANVAS_RES);
 
     if (showBoxes) {
@@ -287,7 +316,7 @@ export default function CroppedImageSequence({
         );
       }
     }
-  }, [bboxes, currentIndex, images, zoomLevel, showBoxes, accentColor]);
+  }, [bboxes, currentIndex, images, zoomLevel, showBoxes, accentColor, usingPlatformCrop]);
 
   // Mirrors `zoomLevel` for the wheel handler, which is bound once (see below)
   // and so can't close over the state value.
@@ -304,7 +333,7 @@ export default function CroppedImageSequence({
   // container scroll normally once there's no zoom left to give.
   // React's onWheel is passive, so the listener is attached manually.
   useEffect(() => {
-    if (!viewportEl) return;
+    if (!viewportEl || usingPlatformCrop) return;
     const onWheel = (e: WheelEvent) => {
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
       const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoomRef.current * factor));
@@ -315,7 +344,7 @@ export default function CroppedImageSequence({
     };
     viewportEl.addEventListener('wheel', onWheel, { passive: false });
     return () => viewportEl.removeEventListener('wheel', onWheel);
-  }, [viewportEl]);
+  }, [viewportEl, usingPlatformCrop]);
 
   // Redraw canvas when current index or zoom level changes
   useEffect(() => {
@@ -397,7 +426,10 @@ export default function CroppedImageSequence({
         {currentImage?.loaded && currentImage.imageElement && (
           <>
             <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-            <div className="absolute bottom-2 right-2 z-20 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-white">
+            <div
+              style={usingPlatformCrop ? { display: 'none' } : undefined}
+              className="absolute bottom-2 right-2 z-20 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-white"
+            >
               <button
                 onClick={() => setZoomLevel(prev => Math.max(MIN_ZOOM, prev - 0.5))}
                 disabled={zoomLevel <= MIN_ZOOM}
