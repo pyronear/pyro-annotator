@@ -2533,3 +2533,26 @@ async def test_sequence_read_exposes_is_manual_defaulting_false(
     response = await authenticated_client.post("/sequences/", data=payload)
     assert response.status_code == 201
     assert response.json()["is_manual"] is False
+
+
+@pytest.mark.asyncio
+async def test_patch_platform_detections_count(authenticated_client: AsyncClient):
+    created = await _create_scored_sequence(authenticated_client, "410")
+    assert created["platform_detections_count"] is None
+
+    key = {"source_api": "pyronear_french", "alert_api_id": 410}
+    response = await authenticated_client.patch(
+        "/sequences/platform-detections-count",
+        json={**key, "platform_detections_count": 47},
+    )
+    assert response.status_code == 200
+    assert response.json()["id"] == created["id"]
+    assert response.json()["platform_detections_count"] == 47
+
+    # None means "this run does not know": the stored count survives.
+    response = await authenticated_client.patch(
+        "/sequences/platform-detections-count",
+        json={**key, "platform_detections_count": None},
+    )
+    assert response.status_code == 200
+    assert response.json()["platform_detections_count"] == 47

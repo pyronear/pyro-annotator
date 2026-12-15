@@ -84,6 +84,7 @@ from app.schemas.sequence import (
     QueueOrderByField,
     SequenceCreate,
     SequenceRead,
+    SequencePlatformDetectionsCountUpdate,
     SequenceTemporalScoreUpdate,
 )
 from app.services.alert_identity import ALERT_ID_BASE, resolve_platform_alert_id
@@ -182,6 +183,7 @@ async def create_sequence(
     ),
     temporal_model_version: Optional[str] = Form(None, max_length=32),
     temporal_api_version: Optional[str] = Form(None, max_length=32),
+    platform_detections_count: Optional[int] = Form(None, ge=0),
     sequences: SequenceCRUD = Depends(get_sequence_crud),
     current_user: User = Depends(get_current_user),
 ) -> SequenceRead:
@@ -207,8 +209,49 @@ async def create_sequence(
         temporal_model_score=temporal_model_score,
         temporal_model_version=temporal_model_version,
         temporal_api_version=temporal_api_version,
+        platform_detections_count=platform_detections_count,
     )
     return await sequences.create(payload)
+
+
+async def _get_by_natural_key(
+    sequences: SequenceCRUD, source_api: SourceApi, alert_api_id: int
+) -> Sequence:
+    """The importer knows only (source_api, alert_api_id) at 409 time."""
+    stmt = (
+        select(Sequence)
+        .where(Sequence.source_api == source_api)
+        .where(Sequence.alert_api_id == alert_api_id)
+        .limit(1)
+    )
+    existing = (await sequences.session.execute(stmt)).scalars().first()
+    if existing is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                f"No sequence with alert_api_id={alert_api_id} "
+                f"for source_api={source_api.value}"
+            ),
+        )
+    return existing
+
+
+@router.patch("/platform-detections-count", status_code=status.HTTP_200_OK)
+async def update_sequence_platform_detections_count(
+    payload: SequencePlatformDetectionsCountUpdate,
+    sequences: SequenceCRUD = Depends(get_sequence_crud),
+    current_user: User = Depends(get_current_user),
+) -> SequenceRead:
+    """Refresh platform_detections_count of an existing sequence (re-import)."""
+    existing = await _get_by_natural_key(
+        sequences, payload.source_api, payload.alert_api_id
+    )
+    if payload.platform_detections_count is not None:
+        existing.platform_detections_count = payload.platform_detections_count
+        sequences.session.add(existing)
+        await sequences.session.commit()
+        await sequences.session.refresh(existing)
+    return existing
 
 
 @router.patch("/temporal-score", status_code=status.HTTP_200_OK)
@@ -225,22 +268,9 @@ async def update_sequence_temporal_score(
     whatever was sent — including None, which is the correct value for an
     object-split sibling lane.
     """
-    stmt = (
-        select(Sequence)
-        .where(Sequence.source_api == payload.source_api)
-        .where(Sequence.alert_api_id == payload.alert_api_id)
-        .limit(1)
+    existing = await _get_by_natural_key(
+        sequences, payload.source_api, payload.alert_api_id
     )
-    existing = (await sequences.session.execute(stmt)).scalars().first()
-    if existing is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=(
-                f"No sequence with alert_api_id={payload.alert_api_id} "
-                f"for source_api={payload.source_api.value}"
-            ),
-        )
-
     existing.temporal_model_score = payload.temporal_model_score
     existing.temporal_model_version = payload.temporal_model_version
     existing.temporal_api_version = payload.temporal_api_version

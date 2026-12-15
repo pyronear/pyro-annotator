@@ -375,6 +375,7 @@ def _store_downloaded_image(
     sequence_id: Optional[int],
     detection_id: Optional[int],
     recorded_at: Optional[datetime],
+    key_tag: str = "",
 ) -> str:
     """Hash, type-sniff, upload and verify image bytes. Returns the bucket key.
 
@@ -391,7 +392,7 @@ def _store_downloaded_image(
         sequence_id=sequence_id,
         detection_id=detection_id,
         recorded_at=recorded_at,
-        sha_hash=sha_hash[:8],
+        sha_hash=key_tag + sha_hash[:8],
         extension=extension,
     )
 
@@ -484,6 +485,7 @@ async def upload_file_from_url(
     detection_id: Optional[int] = None,
     recorded_at: Optional[datetime] = None,
     download_timeout: int = 30,
+    key_tag: str = "",
 ) -> str:
     """Download image from a URL and upload to S3. Returns the bucket key.
 
@@ -538,6 +540,7 @@ async def upload_file_from_url(
         sequence_id,
         detection_id,
         recorded_at,
+        key_tag,
     )
 
 
@@ -547,6 +550,7 @@ def _copy_file_from_bucket_sync(
     sequence_id: Optional[int],
     detection_id: Optional[int],
     recorded_at: Optional[datetime],
+    key_tag: str = "",
 ) -> str:
     """Server-side copy from another bucket on the same S3 service.
 
@@ -562,7 +566,7 @@ def _copy_file_from_bucket_sync(
         sequence_id=sequence_id,
         detection_id=detection_id,
         recorded_at=recorded_at,
-        sha_hash=sha_hash,
+        sha_hash=key_tag + sha_hash,
         extension=extension,
     )
 
@@ -629,6 +633,7 @@ async def copy_file_from_bucket(
     sequence_id: Optional[int] = None,
     detection_id: Optional[int] = None,
     recorded_at: Optional[datetime] = None,
+    key_tag: str = "",
 ) -> str:
     """Server-side copy from another bucket on the same S3 service.
 
@@ -642,6 +647,7 @@ async def copy_file_from_bucket(
         sequence_id,
         detection_id,
         recorded_at,
+        key_tag,
     )
 
 
