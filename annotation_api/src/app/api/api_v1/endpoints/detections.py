@@ -300,7 +300,10 @@ async def get_detection_url(
     )  # Use your bucket naming convention here
     return DetectionUrl(
         url=bucket.get_public_url(detection.bucket_key),
-        crop_url=bucket.get_public_url(detection.crop_bucket_key)
+        # Presigned without the existence check: a crop is optional, so a
+        # missing object must not 404 the frame. The UI falls back to the
+        # frame when a crop fails to load.
+        crop_url=bucket.generate_presigned_url(detection.crop_bucket_key)
         if detection.crop_bucket_key
         else None,
     )
