@@ -473,6 +473,14 @@ def _record_crop(record: dict) -> Optional[dict]:
     return None
 
 
+def _same_box(a: Optional[list], b: list) -> bool:
+    return (
+        a is not None
+        and len(a) == 4
+        and all(abs(float(x) - float(y)) < 1e-6 for x, y in zip(a, b))
+    )
+
+
 def _attach_crop(
     annotation_api_url: str,
     auth_token: str,
@@ -487,6 +495,19 @@ def _attach_crop(
     """
     crop = _record_crop(record)
     if crop is None or detection.get("crop_bucket_key"):
+        return
+    # The crop must be of the box the detection already stores, not of the box
+    # this run computed: a re-import with other settings (FRAMES_LIMIT) can
+    # split the alert differently and hand this lane another object's records.
+    stored = detection.get("algo_predictions")
+    if stored is not None and not any(
+        _same_box(prediction.get("xyxyn"), crop["box"])
+        for prediction in stored.get("predictions", [])
+    ):
+        logging.info(
+            f"Skipping the crop of detection {record['detection_id']}: "
+            "its box is not the one stored on the detection"
+        )
         return
     source_key = None if force_url else crop.get("bucket_key")
     source_url = None if source_key else crop.get("url")

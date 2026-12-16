@@ -18,6 +18,12 @@ def _crop(box, name):
     }
 
 
+def _stored(box):
+    return {
+        "predictions": [{"xyxyn": box[:4], "confidence": 0.9, "class_name": "smoke"}]
+    }
+
+
 def test_fetch_keeps_one_crop_per_box_across_the_image_dedupe(monkeypatch):
     """Two rows share one image; the dedupe keeps one row but both crops."""
     rows = [
@@ -124,8 +130,25 @@ def test_reimport_backfills_count_and_missing_crops_only(monkeypatch):
         "list_detections",
         lambda url, token, **params: {
             "items": [
-                {"id": 500, "alert_api_id": 1, "crop_bucket_key": None},
-                {"id": 501, "alert_api_id": 2, "crop_bucket_key": "already.jpg"},
+                {
+                    "id": 500,
+                    "alert_api_id": 1,
+                    "crop_bucket_key": None,
+                    "algo_predictions": _stored(BOX),
+                },
+                {
+                    "id": 501,
+                    "alert_api_id": 2,
+                    "crop_bucket_key": "already.jpg",
+                    "algo_predictions": _stored(BOX),
+                },
+                # Stored with another object's box: the split changed between runs.
+                {
+                    "id": 502,
+                    "alert_api_id": 3,
+                    "crop_bucket_key": None,
+                    "algo_predictions": _stored(OTHER),
+                },
             ],
             "pages": 1,
         },
@@ -146,7 +169,7 @@ def test_reimport_backfills_count_and_missing_crops_only(monkeypatch):
             detection_crops=[_crop(BOX, f"c{det_id}")],
             sequence_detections_count=47,
         )
-        for det_id in (1, 2)
+        for det_id in (1, 2, 3)
     ]
 
     result = shared.post_sequence_to_annotation_api(
@@ -155,5 +178,6 @@ def test_reimport_backfills_count_and_missing_crops_only(monkeypatch):
 
     assert result["skipped"] is True
     assert counts[0]["platform_detections_count"] == 47
-    # force_url sends the URL; the detection that already has a crop is left alone.
+    # force_url sends the URL. Left alone: the detection that already has a
+    # crop, and the one whose stored box is not the crop's box.
     assert cropped == [(500, None, "https://c/c1")]
