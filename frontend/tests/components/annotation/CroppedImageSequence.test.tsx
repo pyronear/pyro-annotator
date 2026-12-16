@@ -293,6 +293,19 @@ describe('CroppedImageSequence', () => {
       expect(screen.getByLabelText('Zoom in')).not.toBeVisible();
     });
 
+    it('lets the annotator switch back to the zoomable frame crop', async () => {
+      vi.mocked(apiClient.getDetectionImageUrl).mockResolvedValue({
+        url: 'http://img.test/1.jpg',
+        crop_url: 'http://img.test/crop.jpg',
+      });
+      render(<CroppedImageSequence bboxes={BBOXES} sequenceId={9} preferPlatformCrop />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Platform crop' }));
+
+      expect(await screen.findByRole('button', { name: 'Frame crop' })).toBeInTheDocument();
+      await waitFor(() => expect(ctx2d.drawImage.mock.lastCall).toHaveLength(9));
+      expect(screen.getByLabelText('Zoom in')).toBeVisible();
+    });
+
     it('keeps cropping the frame when a single platform crop is missing', async () => {
       vi.mocked(apiClient.getDetectionImageUrl)
         .mockResolvedValueOnce({ url: 'http://img.test/1.jpg', crop_url: 'http://img.test/c.jpg' })
@@ -302,6 +315,7 @@ describe('CroppedImageSequence', () => {
 
       expect(ctx2d.drawImage.mock.lastCall).toHaveLength(9);
       expect(screen.getByLabelText('Zoom in')).toBeVisible();
+      expect(screen.queryByRole('button', { name: /crop$/ })).not.toBeInTheDocument();
     });
   });
 });

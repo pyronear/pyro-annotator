@@ -40,7 +40,8 @@ interface CroppedImageSequenceProps {
    * Play the platform's own crops (cut on the camera from the full-resolution
    * frame) instead of cropping the stored frame here. Used only when every
    * frame has one — mixing the two framings in a loop would make it jump.
-   * Their position in the frame is unknown, so no boxes and no zoom.
+   * Their position in the frame is unknown, so no boxes and no zoom; a
+   * toggle in the viewport switches back to the frame crop for those.
    */
   preferPlatformCrop?: boolean;
   className?: string;
@@ -70,6 +71,10 @@ export default function CroppedImageSequence({
   onFrameChange,
 }: CroppedImageSequenceProps) {
   const [usingPlatformCrop, setUsingPlatformCrop] = useState(false);
+  const [platformCropAvailable, setPlatformCropAvailable] = useState(false);
+  // The annotator's choice to crop the frame instead. Kept across objects:
+  // someone who wants zoom on one object usually wants it on the next.
+  const [frameCropChosen, setFrameCropChosen] = useState(false);
   // Frame list whose platform crops failed to load: that list falls back to
   // the frame crop for good, rather than retrying the same broken URLs.
   const [failedCropKey, setFailedCropKey] = useState<string | null>(null);
@@ -169,8 +174,10 @@ export default function CroppedImageSequence({
 
         const fetched = await Promise.all(imagePromises);
         if (cancelled) return;
-        const useCrops =
+        const cropsAvailable =
           preferPlatformCrop && failedCropKey !== frameKey && fetched.every(image => image.cropUrl);
+        const useCrops = cropsAvailable && !frameCropChosen;
+        setPlatformCropAvailable(cropsAvailable);
         const imageResults: ImageData[] = fetched.map(({ cropUrl, ...image }) => ({
           ...image,
           url: useCrops ? cropUrl : image.url,
@@ -218,7 +225,7 @@ export default function CroppedImageSequence({
     };
     // `bboxes` is read through the closure on purpose — see `frameKey` above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [frameKey, sequenceId, preferPlatformCrop, failedCropKey]);
+  }, [frameKey, sequenceId, preferPlatformCrop, failedCropKey, frameCropChosen]);
 
   // `frameKey` in the deps re-reports index 0 when the frame list changes
   // (the reset effect sets the index to 0, which alone would not re-fire if
@@ -421,6 +428,21 @@ export default function CroppedImageSequence({
               <span className="text-sm text-gray-600">Failed to load image</span>
             </div>
           </div>
+        )}
+
+        {platformCropAvailable && (
+          <button
+            type="button"
+            onClick={() => setFrameCropChosen(prev => !prev)}
+            title={
+              usingPlatformCrop
+                ? 'Switch to the frame crop (zoomable)'
+                : 'Switch to the platform crop (sharper)'
+            }
+            className="absolute left-2 top-2 z-20 rounded-full bg-black/55 px-2.5 py-1 font-data text-[11px] font-medium text-white hover:bg-black/70"
+          >
+            {usingPlatformCrop ? 'Platform crop' : 'Frame crop'}
+          </button>
         )}
 
         {currentImage?.loaded && currentImage.imageElement && (
