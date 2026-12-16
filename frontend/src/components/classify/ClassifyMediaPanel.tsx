@@ -28,6 +28,10 @@ export interface ClassifyMediaPanelProps {
     /** The object's own track boxes — the cropped loop needs real boxes to crop around. */
     croppedBboxes: BoundingBox[];
     sequenceId: number;
+    /** Images imported for this object. */
+    imageCount: number;
+    /** Detection rows the platform holds for the whole alert, when known. */
+    platformDetectionsCount?: number | null;
     color?: string;
     siblingOverlays: ObjectOverlay[];
     frameRecordedAt: (string | undefined)[];
@@ -186,10 +190,16 @@ export const ClassifyMediaPanel: React.FC<ClassifyMediaPanelProps> = ({
             frameRecordedAt={activeObject.frameRecordedAt}
             seekRequest={seekRequest}
           />
+          <p className="text-center font-data text-xs text-haze" data-testid="object-image-count">
+            {activeObject.imageCount} image{activeObject.imageCount === 1 ? '' : 's'}
+            {activeObject.platformDetectionsCount != null &&
+              ` · ${activeObject.platformDetectionsCount} detections on the platform`}
+          </p>
           <CroppedImageSequence
             bboxes={activeObject.croppedBboxes}
             sequenceId={activeObject.sequenceId}
             accentColor={activeObject.color}
+            preferPlatformCrop
           />
         </div>
       ) : loading ? (

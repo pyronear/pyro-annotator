@@ -31,6 +31,7 @@ const activeObject = {
   bboxes: [],
   croppedBboxes: [],
   sequenceId: 101,
+  imageCount: 4,
   color: '#E4572E',
   siblingOverlays: [],
   frameRecordedAt: [],
@@ -154,5 +155,23 @@ describe('ClassifyMediaPanel', () => {
     expect(document.exitFullscreen).toHaveBeenCalled();
     fireEvent(document, new Event('fullscreenchange'));
     expect(screen.getByRole('radio', { name: /^Yes/ })).toBeInTheDocument();
+  });
+
+  it('shows how many images the object has, and the platform total when known', () => {
+    const { rerender } = render(
+      <ClassifyMediaPanel {...baseProps} activeSection="detections" activeObject={activeObject} />
+    );
+    expect(screen.getByTestId('object-image-count')).toHaveTextContent(/^4 images$/);
+
+    rerender(
+      <ClassifyMediaPanel
+        {...baseProps}
+        activeSection="detections"
+        activeObject={{ ...activeObject, imageCount: 1, platformDetectionsCount: 47 }}
+      />
+    );
+    expect(screen.getByTestId('object-image-count')).toHaveTextContent(
+      '1 image · 47 detections on the platform'
+    );
   });
 });

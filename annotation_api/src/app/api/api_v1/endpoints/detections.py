@@ -32,6 +32,7 @@ from app.core.config import settings
 from app.schemas.detection import (
     DetectionCreateFromBucketKey,
     DetectionCreateFromUrl,
+    DetectionCropSource,
     DetectionRead,
     DetectionUrl,
 )
@@ -297,7 +298,69 @@ async def get_detection_url(
     bucket = s3_service.get_bucket(
         s3_service.resolve_bucket_name()
     )  # Use your bucket naming convention here
-    return DetectionUrl(url=bucket.get_public_url(detection.bucket_key))
+    return DetectionUrl(
+        url=bucket.get_public_url(detection.bucket_key),
+        # Presigned without the existence check: a crop is optional, so a
+        # missing object must not 404 the frame. The UI falls back to the
+        # frame when a crop fails to load.
+        crop_url=bucket.generate_presigned_url(detection.crop_bucket_key)
+        if detection.crop_bucket_key
+        else None,
+    )
+
+
+# Keeps a crop's key apart from its frame's: both are named from the same
+# sequence, detection and timestamp, and a collision would overwrite the frame.
+CROP_KEY_TAG = "crop_"
+
+
+@router.put("/{detection_id}/crop", summary="Attach the platform crop to a detection")
+async def set_detection_crop(
+    payload: DetectionCropSource,
+    detection_id: int = Path(..., ge=0),
+    detections: DetectionCRUD = Depends(get_detection_crud),
+    current_user: User = Depends(get_current_user),
+) -> DetectionRead:
+    """Store the platform's crop next to the detection's frame.
+
+    Separate from detection creation so one call serves both a fresh import
+    and the backfill of detections imported before crops were kept. Same two
+    transfer modes as creation: a server-side bucket copy or a URL fetch.
+    """
+    detection = await detections.get(detection_id, strict=True)
+    if payload.source_key is not None:
+        sequence = await detections.session.get(Sequence, detection.sequence_id)
+        if sequence is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Detection {detection_id} has no sequence",
+            )
+        crop_key = await copy_file_from_bucket(
+            source_bucket=f"{settings.PLATFORM_SERVER_NAME}-alert-api-{sequence.organisation_id}",
+            source_key=payload.source_key,
+            sequence_id=detection.sequence_id,
+            detection_id=detection.id,
+            recorded_at=detection.recorded_at,
+            key_tag=CROP_KEY_TAG,
+        )
+    else:
+        assert payload.source_url is not None  # noqa: S101 - schema guarantees it
+        crop_key = await upload_file_from_url(
+            source_url=payload.source_url,
+            sequence_id=detection.sequence_id,
+            detection_id=detection.id,
+            recorded_at=detection.recorded_at,
+            key_tag=CROP_KEY_TAG,
+        )
+
+    previous = detection.crop_bucket_key
+    detection.crop_bucket_key = crop_key
+    detections.session.add(detection)
+    await detections.session.commit()
+    await detections.session.refresh(detection)
+    if previous and previous != crop_key:
+        s3_service.get_bucket(s3_service.resolve_bucket_name()).delete_file(previous)
+    return detection
 
 
 @router.get("/")
@@ -349,4 +412,6 @@ async def delete_detection(
     detection = await detections.get(detection_id, strict=True)
     bucket = s3_service.get_bucket(s3_service.resolve_bucket_name())
     bucket.delete_file(detection.bucket_key)
+    if detection.crop_bucket_key:
+        bucket.delete_file(detection.crop_bucket_key)
     await detections.delete(detection_id)

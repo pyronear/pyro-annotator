@@ -541,6 +541,8 @@ export default function ClassifyAlertPage({ mode }: ClassifyAlertPageProps = {})
             : getBbox(activeCard).bboxes,
         croppedBboxes: getBbox(activeCard).bboxes,
         sequenceId: activeCard.laneSequenceId,
+        imageCount: (detectionsByLaneId[activeCard.laneSequenceId] ?? []).length,
+        platformDetectionsCount: sequence?.platform_detections_count,
         color: activeOverlay?.color,
         siblingOverlays: cardOverlayData
           .filter(o => o.cardKey !== activeCard.cardKey)

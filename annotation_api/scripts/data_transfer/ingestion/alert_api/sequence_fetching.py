@@ -210,6 +210,21 @@ def process_single_sequence_detections(
         desc=(detections_order_by == "desc"),
     )
 
+    # The platform crops each bbox on the camera, from the full-resolution
+    # frame, and stores it on that bbox's row. Collected before the per-image
+    # dedupe below, which would keep only one row's crop.
+    crops_by_image: dict[str, list[dict]] = {}
+    for detection in detections:
+        boxes = alert_api_utils._parse_bbox_string(detection.get("bbox"))
+        if detection.get("crop_bucket_key") and len(boxes) == 1:
+            crops_by_image.setdefault(detection.get("bucket_key"), []).append(
+                {
+                    "box": boxes[0][:4],
+                    "bucket_key": detection["crop_bucket_key"],
+                    "url": detection.get("crop_url"),
+                }
+            )
+
     unique_detections: list[dict] = []
     seen_bucket_keys: set[str] = set()
     for detection in detections:
@@ -222,12 +237,15 @@ def process_single_sequence_detections(
         unique_detections.append(detection)
 
     return [
-        alert_api_utils.to_record(
-            detection=detection,
-            camera=camera,
-            organization=organization,
-            sequence=sequence,
-        )
+        {
+            **alert_api_utils.to_record(
+                detection=detection,
+                camera=camera,
+                organization=organization,
+                sequence=sequence,
+            ),
+            "detection_crops": crops_by_image.get(detection["bucket_key"], []),
+        }
         for detection in unique_detections
     ]
 

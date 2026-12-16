@@ -340,6 +340,27 @@ def create_sequence(base_url: str, auth_token: str, sequence_data: Dict) -> Dict
     return _handle_response(response, operation=operation)
 
 
+def update_sequence_platform_detections_count(
+    base_url: str, auth_token: str, update_data: Dict
+) -> Dict:
+    """
+    Refresh a sequence's platform_detections_count by natural key.
+
+    Args:
+        update_data: source_api, alert_api_id, platform_detections_count
+            (None leaves the stored value alone)
+
+    Returns:
+        Dictionary containing the sequence data
+    """
+    url = f"{base_url.rstrip('/')}/api/v1/sequences/platform-detections-count"
+    operation = f"refresh platform detections count for alert_api_id={update_data.get('alert_api_id')}"
+    response = _make_request(
+        "PATCH", url, auth_token, operation=operation, json=update_data
+    )
+    return _handle_response(response, operation=operation)
+
+
 def update_sequence_temporal_score(
     base_url: str, auth_token: str, update_data: Dict
 ) -> Dict:
@@ -590,6 +611,31 @@ def create_detection_from_url(
     response = _make_request(
         "POST", url, auth_token, operation=operation, json=json_payload
     )
+    return _handle_response(response, operation=operation)
+
+
+def set_detection_crop(
+    base_url: str,
+    auth_token: str,
+    detection_id: int,
+    source_key: Optional[str] = None,
+    source_url: Optional[str] = None,
+) -> Dict:
+    """
+    Attach the platform crop to an existing detection.
+
+    Pass exactly one of `source_key` (server-side copy from the platform
+    bucket) or `source_url` (server-side fetch).
+
+    Returns:
+        Dictionary containing the updated detection data
+    """
+    url = f"{base_url.rstrip('/')}/api/v1/detections/{detection_id}/crop"
+    payload: Dict = (
+        {"source_key": source_key} if source_key else {"source_url": source_url}
+    )
+    operation = f"set crop of detection {detection_id}"
+    response = _make_request("PUT", url, auth_token, operation=operation, json=payload)
     return _handle_response(response, operation=operation)
 
 

@@ -30,6 +30,7 @@ __all__ = [
     "MaterializeFrameRequest",
     "QueueOrderByField",
     "SequenceCreate",
+    "SequencePlatformDetectionsCountUpdate",
     "SequenceRead",
     "SequenceUpdateBboxAuto",
     "SequenceUpdateBboxVerified",
@@ -125,6 +126,23 @@ class SequenceCreate(Azimuth):
         default=None,
         description="Temporal API serving-code version (image tag) that produced temporal_model_score.",
     )
+    platform_detections_count: Optional[int] = Field(
+        default=None,
+        ge=0,
+        description="Detection rows the platform holds for the whole alert. The import keeps only the first images.",
+    )
+
+
+class SequencePlatformDetectionsCountUpdate(BaseModel):
+    """Natural-key targeted update of platform_detections_count.
+
+    None leaves the stored value alone: an alert API that does not send the
+    count must not erase one captured by an earlier run.
+    """
+
+    source_api: SourceApi
+    alert_api_id: int
+    platform_detections_count: Optional[int] = Field(None, ge=0)
 
 
 class SequenceTemporalScoreUpdate(BaseModel):
@@ -166,6 +184,7 @@ class SequenceRead(Azimuth):
     temporal_model_score: Optional[float] = None
     temporal_model_version: Optional[str] = None
     temporal_api_version: Optional[str] = None
+    platform_detections_count: Optional[int] = None
     # Human-added lane. This schema enumerates its fields rather than deriving
     # them from the model, so a new column is invisible to clients without it.
     is_manual: bool = False

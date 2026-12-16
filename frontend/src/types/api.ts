@@ -29,6 +29,8 @@ export interface Sequence {
   // True only for lanes a human added on the localize page. Gates the
   // "Remove object" action and the submit soft-confirm; imported lanes are
   // retired by reclassifying them as false positives instead.
+  /** Detection rows the platform holds for the whole alert; the import keeps only the first images. */
+  platform_detections_count?: number | null;
   is_manual?: boolean;
   detection_annotation_stats?: DetectionAnnotationStats;
 }

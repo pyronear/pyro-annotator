@@ -250,6 +250,10 @@ class Sequence(SQLModel, table=True):
     temporal_model_score: Optional[float] = Field(default=None)
     temporal_model_version: Optional[str] = Field(default=None, max_length=32)
     temporal_api_version: Optional[str] = Field(default=None, max_length=32)
+    # Detection rows the platform holds for the whole alert (continuity rows
+    # included), captured at import. The import keeps only the first
+    # FRAMES_LIMIT images, so this is how a long alert is told from a short one.
+    platform_detections_count: Optional[int] = Field(default=None)
     organisation_name: str
     organisation_id: int
     # Membership in a SequenceGroup. NULL until `assign_groups` runs (which
@@ -434,6 +438,9 @@ class Detection(SQLModel, table=True):
         default=None, sa_column=Column(ForeignKey("sequences.id", ondelete="CASCADE"))
     )
     bucket_key: str
+    # The platform's own crop of this lane's box, cut on the camera from the
+    # full-resolution frame. NULL when the platform sent none.
+    crop_bucket_key: Optional[str] = Field(default=None)
     algo_predictions: Optional[dict] = Field(default=None, sa_column=Column(JSONB))
     # Immutable local auto-annotation model output (read-only reference; the human
     # ground-truth annotation is seeded from it at submit, never edited in place).

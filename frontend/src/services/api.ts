@@ -518,7 +518,7 @@ class ApiClient {
     return response.data;
   }
 
-  async getDetectionImageUrl(id: number): Promise<{ url: string }> {
+  async getDetectionImageUrl(id: number): Promise<{ url: string; crop_url?: string | null }> {
     const response = await this.client.get(`/detections/${id}/url`);
     return response.data;
   }

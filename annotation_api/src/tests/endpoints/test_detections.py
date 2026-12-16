@@ -686,3 +686,47 @@ async def test_concurrent_duplicate_alert_api_id_admits_one(
         f"expected exactly one winner, got {len(created)}: "
         f"{[(r.status_code, r.text) for r in responses]}"
     )
+
+
+@pytest.mark.asyncio
+async def test_set_detection_crop(
+    authenticated_client: AsyncClient, sequence_session: AsyncSession, mock_img: bytes
+):
+    created = await authenticated_client.post(
+        "/detections/",
+        data={
+            "sequence_id": "1",
+            "alert_api_id": "9700",
+            "recorded_at": (now - timedelta(days=2)).isoformat(),
+            "algo_predictions": json.dumps({"predictions": []}),
+        },
+        files={"file": ("image.jpg", mock_img, "image/jpeg")},
+    )
+    assert created.status_code == 201, created.text
+    detection = created.json()
+    assert detection["crop_bucket_key"] is None
+    url = await authenticated_client.get(f"/detections/{detection['id']}/url")
+    assert url.json()["crop_url"] is None
+
+    # Exactly one source is required.
+    response = await authenticated_client.put(
+        f"/detections/{detection['id']}/crop", json={}
+    )
+    assert response.status_code == 422
+
+    response = await authenticated_client.put(
+        f"/detections/{detection['id']}/crop",
+        json={"source_url": _reachable_source_url(mock_img, "crop-source.jpg")},
+    )
+    assert response.status_code == 200, response.text
+    crop_key = response.json()["crop_bucket_key"]
+    assert crop_key and crop_key != detection["bucket_key"]
+
+    url = await authenticated_client.get(f"/detections/{detection['id']}/url")
+    assert url.json()["crop_url"].startswith("http")
+
+    bucket = s3_service.get_bucket(s3_service.resolve_bucket_name())
+    assert bucket.check_file_existence(crop_key)
+    deleted = await authenticated_client.delete(f"/detections/{detection['id']}")
+    assert deleted.status_code == 204
+    assert not bucket.check_file_existence(crop_key)
