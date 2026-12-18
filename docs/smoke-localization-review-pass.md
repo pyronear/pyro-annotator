@@ -26,7 +26,7 @@ utilisée qu'en lecture.
 | Traînée qui dérive | Ne boxer que le panache dense rattaché au foyer, pas la traînée diffuse détachée. |
 | Frame où on ne voit pas clairement la fumée | « Non visible » (`Suppr`), **même si le modèle a détecté quelque chose**. Mieux vaut peu de boîtes que de la fausse fumée. |
 | Fumée très légère au début ou à la fin | Effacer la frame si elle n'est pas nette. |
-| Boîte figée du moteur (confiance 0, mêmes coordonnées qu'à la frame d'avant ou d'après) | Le modèle ne voit plus la fumée, le moteur a gardé sa dernière boîte. Le plus souvent la boîte n'encadre plus rien : « Non visible » (`Suppr`). Garder ou redessiner seulement si la fumée est nette dans la planche. Voir « Boîtes figées » plus bas. |
+| Boîte figée du moteur **en fin de séquence** (confiance 0, mêmes coordonnées qu'à la frame d'avant ou d'après, jusqu'à la dernière frame) | Le modèle ne voit plus la fumée, le moteur a gardé sa dernière boîte. Elle n'encadre en général plus rien : « Non visible » (`Suppr`), sauf si la fumée est nette dans la planche. Une boîte figée **au milieu** de la séquence encadre souvent encore la fumée : la traiter comme une boîte normale. Voir « Boîtes figées » plus bas. |
 | Flag « missed smoke » | Chercher la 2e fumée et créer un objet (`Missed smoke? Yes` → `Add object`). Les `others_bboxes` de la détection indiquent où regarder. |
 | Deux objets = même fumée, instants différents | Les laisser séparés (un objet importé ne peut être ni supprimé ni fusionné). |
 | Deux objets = même fumée sur les mêmes frames | Garder un objet complet, effacer toutes les frames de l'autre, et le signaler. |
@@ -210,21 +210,25 @@ frames suivantes avec une confiance de 0.0 et exactement les mêmes
 coordonnées. Exemple : seq 1294 (alerte 52492), les 3 dernières frames ont la
 boîte `0.613, 0.381, 0.664, 0.469` et ne montrent plus rien.
 
-Ce qu'on a mesuré en décembre 2026, en regardant 45 cas en prod :
+Ce qu'on a mesuré en décembre 2026 sur toute la file Localize (265 alertes,
+314 objets, 4828 frames) avec le visualiseur plus bas :
 
-- Boîte répétée **avec confiance 0** (30 cas) : la fumée est partie dans ~11
-  cas, la boîte était vide dès le départ dans ~14, et seulement ~5 encadrent
-  encore une fumée visible (seq 380, 1330, 1829, 295).
-- Boîte répétée **avec confiance > 0** (15 cas) : presque toujours une vraie
-  fumée encore là. Ce n'est pas une boîte figée, ne pas y toucher.
+- 366 frames ont une boîte figée (confiance 0, mêmes coordonnées qu'une
+  frame voisine). **130 sont en fin de séquence** : la boîte n'encadre plus
+  rien sur les exemples regardés (seq 1294, 1239, 1814, 1367).
+- **236 sont au milieu ou au début** : elles encadrent souvent une fumée bien
+  visible (seq 1845 frames 4, 5, 8 et 10 ; seq 1277 frames 4 et 5). Les
+  traiter comme des boîtes normales.
+- Boîte répétée **avec confiance > 0** : presque toujours une vraie fumée.
+  Ce n'est pas une boîte figée, ne pas y toucher.
 - Les mesures de contraste (Michelson, RMS, Weber boîte/anneau, texture
-  passe-haut, corrélation avec la frame d'origine) ne séparent pas les deux
-  groupes : l'horizon et les arbres faussent les scores. **Ne pas décider au
+  passe-haut, corrélation avec la frame d'origine) ne séparent pas les cas :
+  l'horizon et les arbres faussent les scores. **Ne pas décider au
   contraste, décider à l'œil** sur la planche (`sheet`, filtres plus haut).
 
-Depuis la PR pyronear/pyro-annotator#445, l'import retire ces boîtes. Les
-séquences importées avant n'ont pas été nettoyées : il faut les traiter à la
-main avec la règle du tableau.
+Depuis la PR pyronear/pyro-annotator#445, l'import retire les boîtes figées
+de fin de séquence. Les séquences importées avant n'ont pas été nettoyées :
+il faut les traiter à la main avec la règle du tableau.
 
 Repérer les frames figées d'un objet (lecture seule) :
 
@@ -235,13 +239,112 @@ const seq = 1294;
 const ds = (await g('/detections/?sequence_id=' + seq + '&order_by=recorded_at&order_direction=asc&page=1&size=100')).items;
 const bx = ds.map(d => (d.algo_predictions?.predictions || []).map(p => [...p.xyxyn, p.confidence]));
 const same = (a, b) => a.slice(0, 4).every((v, k) => v === b[k]);
-ds.map((d, i) => ({frame: i + 1, id: d.id, stale: bx[i].some(b => b[4] === 0 &&
-  [bx[i - 1], bx[i + 1]].some(n => (n || []).some(q => same(b, q))))}))
-  .filter(x => x.stale);
+const st = ds.map((d, i) => ({frame: i + 1, id: d.id, stale: bx[i].some(b => b[4] === 0 &&
+  [bx[i - 1], bx[i + 1]].some(n => (n || []).some(q => same(b, q))))}));
+for (let i = st.length - 1, t = true; i >= 0; i--) st[i].fin = t = t && st[i].stale;
+st.filter(x => x.stale);   // fin: true = boîte figée en fin de séquence
 ```
 
 Le numéro `frame` est celui de la planche `sheet`. Une frame listée n'est pas
 effacée d'office : la regarder d'abord.
+
+### Visualiseur de toute la file
+
+Une page par-dessus l'annotateur avec tous les objets de la file Localize qui
+ont des boîtes figées : bord rouge = figée en fin de séquence (ce que l'import
+retire), orange = figée au milieu (gardée), vert = boîte normale. Clic sur une
+vignette = ouvre la frame dans l'éditeur. Compter environ une minute.
+
+```js
+window.__hb = async (opts = {}) => {
+  const tok = JSON.parse(localStorage.getItem('auth-store')).state.token;
+  const H = {Authorization: 'Bearer ' + tok};
+  const B = 'https://annotationapi.pyronear.org/api/v1';
+  const j = u => fetch(B + u, {headers: H}).then(r => r.json());
+  const pool = async (xs, n, f) => { let i = 0; await Promise.all(Array.from({length: n}, async () => { while (i < xs.length) { const k = i++; xs[k] = await f(xs[k]); } })); return xs; };
+
+  let alerts = [];
+  for (let p = 1; p < 30; p++) {
+    const q = await j('/sequences/localization-queue?page=' + p + '&size=100&order_by=temporal_model_score&order_direction=desc');
+    alerts = alerts.concat(q.items || []);
+    if (p >= (q.pages || 1)) break;
+  }
+  const lanes = alerts.flatMap(a => {
+    const primary = Math.min(...a.lanes.map(l => l.sequence_id));
+    return a.lanes.map(l => ({seq: l.sequence_id, primary, types: (l.smoke_types || []).join('+'), score: a.temporal_model_score}));
+  });
+
+  const same = (a, b) => a.slice(0, 4).every((v, k) => v === b[k]);
+  await pool(lanes, 10, async l => {
+    const ds = (await j('/detections/?sequence_id=' + l.seq + '&order_by=recorded_at&order_direction=asc&page=1&size=100')).items || [];
+    const bx = ds.map(d => (d.algo_predictions?.predictions || []).map(p => [...p.xyxyn, p.confidence]));
+    l.frames = ds.map((d, i) => {
+      const nb = [bx[i - 1], bx[i + 1]];
+      const stale = bx[i].filter(b => b[4] === 0 && nb.some(n => (n || []).some(q => same(b, q))));
+      return {id: d.id, boxes: bx[i], stale, dropped: stale.length > 0 && stale.length === bx[i].length};
+    });
+    // trailing = this frame and every later frame carry a held box
+    for (let i = l.frames.length - 1, tail = true; i >= 0; i--) { tail = tail && l.frames[i].stale.length > 0; l.frames[i].trail = tail; }
+    l.nDropped = l.frames.filter(f => f.stale.length).length;
+    l.nTrail = l.frames.filter(f => f.trail).length;
+    return l;
+  });
+
+  const hit = lanes.filter(l => l.nDropped);
+  const todo = hit.flatMap(l => l.frames);
+  await pool(todo.slice(), 12, async f => { f.url = (await j('/detections/' + f.id + '/url')).url; return f; });
+
+  const nFrames = lanes.reduce((s, l) => s + l.frames.length, 0);
+  const nDrop = lanes.reduce((s, l) => s + l.nDropped, 0);
+  const nTrail = lanes.reduce((s, l) => s + l.nTrail, 0);
+
+  document.getElementById('__hb')?.remove();
+  const w = document.createElement('div'); w.id = '__hb';
+  w.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#111;color:#eee;overflow:auto;font:13px system-ui;padding:12px';
+  document.body.appendChild(w);
+  const filters = {normal: 'none', fort: 'brightness(0.8) contrast(3.2)', sombre: 'brightness(1.8) contrast(1.6)'};
+  w.innerHTML = `<div style="position:sticky;top:-12px;background:#111;padding:8px 0;z-index:2;border-bottom:1px solid #333">
+    <b>Boîtes figées du moteur — file Localize</b> ·
+    ${alerts.length} alertes, ${lanes.length} objets, ${nFrames} frames ·
+    ${nDrop} frames figées sur ${hit.length} objets, dont <span style="color:#f55">${nTrail} en fin de séquence</span> et <span style="color:#fa0">${nDrop - nTrail} au milieu</span> ·
+    <button id="__hbtrail" style="color:#000">fin de séquence seulement</button>
+    filtre image : ${Object.keys(filters).map(k => `<button data-f="${k}" style="margin:0 2px;color:#000">${k}</button>`).join('')}
+    <button id="__hbclose" style="float:right;color:#000">Fermer</button>
+    <div style="color:#999;margin-top:4px">Bord <span style="color:#f55">rouge</span> = boîte figée en fin de séquence · <span style="color:#fa0">orange</span> = boîte figée au milieu · <span style="color:#4c4">vert</span> = boîte normale.
+    Boîte jaune = boîte du moteur. Clic sur une vignette = ouvre la frame dans l'éditeur.</div></div>`;
+  w.querySelector('#__hbclose').onclick = () => w.remove();
+  w.querySelector('#__hbtrail').onclick = () => w.querySelectorAll('[data-trail]').forEach(r => { if (r.dataset.trail === '0') r.style.display = r.style.display ? '' : 'none'; });
+  w.querySelectorAll('[data-f]').forEach(b => b.onclick = () => w.querySelectorAll('img').forEach(i => i.style.filter = filters[b.dataset.f]));
+
+  const TW = opts.tw || 170;
+  for (const l of hit.sort((a, b) => b.nDropped - a.nDropped)) {
+    const all = l.frames.flatMap(f => f.boxes);
+    let x0 = Math.min(...all.map(b => b[0])), y0 = Math.min(...all.map(b => b[1])), x1 = Math.max(...all.map(b => b[2])), y1 = Math.max(...all.map(b => b[3]));
+    const mw = Math.max((x1 - x0) * 0.5, 0.03), mh = Math.max((y1 - y0) * 0.5, 0.03);
+    x0 = Math.max(0, x0 - mw); x1 = Math.min(1, x1 + mw); y0 = Math.max(0, y0 - mh); y1 = Math.min(1, y1 + mh);
+    const cw = x1 - x0, ch = y1 - y0, TH = Math.round(TW * (ch * 9 / 16) / cw);
+    const row = document.createElement('div'); row.style.cssText = 'margin:14px 0'; row.dataset.trail = l.nTrail ? '1' : '0';
+    row.innerHTML = `<div style="margin-bottom:4px"><a style="color:#8cf" target="_blank" href="/localize/${l.primary}/object/${l.seq}">seq ${l.seq}</a>
+      · ${l.types || '?'} · ${l.frames.length} frames · <span style="color:#f55">${l.nTrail} en fin</span> · <span style="color:#fa0">${l.nDropped - l.nTrail} au milieu</span>
+      · score ${l.score == null ? '—' : l.score.toFixed(2)}</div>`;
+    const strip = document.createElement('div'); strip.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px';
+    l.frames.forEach((f, i) => {
+      const t = document.createElement('a'); t.href = `/localize/${l.primary}/object/${l.seq}/${f.id}`; t.target = '_blank';
+      const col = f.trail ? '#f33' : f.stale.length ? '#fa0' : '#3c3';
+      t.style.cssText = `position:relative;display:block;overflow:hidden;width:${TW}px;height:${TH}px;outline:3px solid ${col}`;
+      t.innerHTML = `<img loading="lazy" src="${f.url}" style="position:absolute;max-width:none;filter:${filters.normal};width:${TW / cw}px;height:${TH / ch}px;left:${-x0 / cw * TW}px;top:${-y0 / ch * TH}px">`
+        + f.boxes.map(b => `<div style="position:absolute;border:1px ${f.stale.some(s => same(s, b)) ? 'dashed' : 'solid'} #ff0;left:${(b[0] - x0) / cw * TW}px;top:${(b[1] - y0) / ch * TH}px;width:${(b[2] - b[0]) / cw * TW}px;height:${(b[3] - b[1]) / ch * TH}px"></div>`).join('')
+        + `<div style="position:absolute;left:2px;top:0;font:bold 11px monospace;color:#ff0;text-shadow:0 0 2px #000">${i + 1} ${f.boxes.map(b => b[4].toFixed(2)).join(',')}</div>`;
+      strip.appendChild(t);
+    });
+    row.appendChild(strip); w.appendChild(row);
+  }
+  window.__hbData = lanes;
+  return {alerts: alerts.length, lanes: lanes.length, frames: nFrames, stale: nDrop, trailing: nTrail, lanesHit: hit.length};
+};
+sessionStorage.setItem('__hbSrc', window.__hb.toString());   // après un rechargement : window.__hb = eval('(' + sessionStorage.getItem('__hbSrc') + ')')
+window.__hb().then(r => console.log(r));   // document.getElementById('__hb')?.remove() pour fermer
+```
 
 ## Pièges rencontrés
 

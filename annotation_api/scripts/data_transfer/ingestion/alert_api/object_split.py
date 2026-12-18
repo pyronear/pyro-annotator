@@ -65,41 +65,44 @@ def _frame_key(record: dict) -> str:
 
 
 def drop_stale_boxes(sequence_records: List[dict]) -> Tuple[List[dict], int]:
-    """Drop boxes the engine held over after the detector lost the smoke.
+    """Drop the boxes the engine holds after the detector lost the smoke.
 
-    Signature: confidence exactly 0.0 AND the same coordinates as a box on
-    the previous or next frame. Visually checked on 30 prod sequences: the
-    box frames nothing in most of them (smoke drifted away or faded), and
-    only ~1 in 6 still frames visible smoke — the annotator re-draws those
-    in localization. Contrast metrics (Weber, texture, change vs the
-    origin frame) did not separate the two groups, so none is used. A
-    repeated box with confidence > 0 is a real re-detection and is kept.
+    A held box has confidence exactly 0.0 and the same coordinates as a box
+    on the previous or next frame. Only the run of such frames at the END
+    of the sequence is cleaned: there the smoke is gone and the box frames
+    nothing. Held boxes in the middle (or at the start) are kept — checked
+    on the whole Localize queue, they often still frame clearly visible
+    smoke (e.g. annotator seq 1845). A repeated box with confidence > 0 is
+    a real re-detection and is never touched.
     """
     ordered = sorted(
         sequence_records, key=lambda r: _parse_dt(r["detection_created_at"])
     )
 
-    def coords(record: dict) -> Set[Tuple[float, ...]]:
-        boxes = (record.get("detection_bboxes") or []) + (
+    def boxes(record: dict) -> List[list]:
+        return (record.get("detection_bboxes") or []) + (
             record.get("detection_others_bboxes") or []
         )
-        return {tuple(b[:4]) for b in boxes if len(b) >= 5}
 
-    frame_coords = [coords(r) for r in ordered]
+    coords = [{tuple(b[:4]) for b in boxes(r) if len(b) >= 5} for r in ordered]
+
+    def held(i: int, box: list) -> bool:
+        neighbours = set().union(*coords[max(0, i - 1) : i], *coords[i + 1 : i + 2])
+        return len(box) >= 5 and box[4] == 0 and tuple(box[:4]) in neighbours
+
+    # Start of the trailing run of frames that carry a held box.
+    tail = len(ordered)
+    while tail > 0 and any(held(tail - 1, b) for b in boxes(ordered[tail - 1])):
+        tail -= 1
+
     dropped = 0
-    out: List[dict] = []
-    for i, record in enumerate(ordered):
-        neighbours = set().union(
-            *frame_coords[max(0, i - 1) : i], *frame_coords[i + 1 : i + 2]
-        )
-
-        def keep(box: list) -> bool:
-            return not (len(box) >= 5 and box[4] == 0 and tuple(box[:4]) in neighbours)
-
+    out: List[dict] = list(ordered[:tail])
+    for i in range(tail, len(ordered)):
+        record = ordered[i]
         own = record.get("detection_bboxes") or []
         others = record.get("detection_others_bboxes") or []
-        kept_own = [b for b in own if keep(b)]
-        kept_others = [b for b in others if keep(b)]
+        kept_own = [b for b in own if not held(i, b)]
+        kept_others = [b for b in others if not held(i, b)]
         dropped += len(own) - len(kept_own) + len(others) - len(kept_others)
         out.append(
             {

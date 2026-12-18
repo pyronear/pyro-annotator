@@ -38,7 +38,7 @@ def two_object_records():
 # as a third of real engine boxes do.
 SPLIT_PLUME_A = [0.102, 0.565, 0.113, 0.586, 0.0]
 SPLIT_PLUME_B = [0.107, 0.564, 0.119, 0.584, 0.0]
-# Neighbour frames shifted a little: an identical conf-0 box on adjacent
+# Neighbour frames shifted a little: an identical conf-0 box on the last
 # frames is a held-over engine box and is dropped (drop_stale_boxes).
 PLUME_BEFORE = [0.101, 0.566, 0.112, 0.587, 0.0]
 PLUME_AFTER = [0.103, 0.564, 0.114, 0.585, 0.0]
@@ -555,35 +555,56 @@ class TestTemporalScoreAttribution:
 class TestDropStaleBoxes:
     # Alert 52492 (annotator seq 1294): the detector lost the plume after
     # 17:32:09 and the engine held its last box, conf 0.0, on the last frames.
-    def test_held_conf0_box_is_dropped_real_redetection_kept(self):
-        held = [0.613, 0.381, 0.664, 0.469, 0.0]
+    HELD = [0.613, 0.381, 0.664, 0.469, 0.0]
+    LIVE = [0.632, 0.389, 0.677, 0.469, 0.556]
+
+    def test_trailing_held_boxes_are_dropped(self):
         records = [
             make_record(1, "2026-07-08T17:31:39", [[0.649, 0.401, 0.686, 0.468, 0.6]]),
-            make_record(2, "2026-07-08T17:32:09", [[0.649, 0.401, 0.686, 0.468, 0.55]]),
-            make_record(3, "2026-07-08T17:32:39", [held]),
-            make_record(4, "2026-07-08T17:33:08", [held]),
-            # a lone conf-0 box (no identical neighbour) is a real box
-            make_record(5, "2026-07-08T17:33:38", [[0.1, 0.1, 0.2, 0.2, 0.0]]),
+            make_record(2, "2026-07-08T17:32:09", [self.LIVE]),
+            make_record(3, "2026-07-08T17:32:39", [self.HELD]),
+            make_record(4, "2026-07-08T17:33:08", [self.HELD]),
+            make_record(5, "2026-07-08T17:33:38", [self.HELD]),
         ]
         out, dropped = drop_stale_boxes(records)
-        assert dropped == 2
+        assert dropped == 3
         assert [r["detection_bboxes"] for r in out] == [
             records[0]["detection_bboxes"],
-            records[1]["detection_bboxes"],
+            [self.LIVE],
             [],
             [],
-            records[4]["detection_bboxes"],
+            [],
         ]
 
-    def test_split_all_records_reports_and_skips_stale_frames(self):
-        held = [0.613, 0.381, 0.664, 0.469, 0.0]
-        live = [0.60, 0.38, 0.66, 0.47, 0.5]
+    def test_held_boxes_mid_sequence_are_kept(self):
+        # Annotator seq 1845: conf-0 repeats in the middle still frame smoke.
         records = [
-            make_record(1, "2026-07-08T17:31:00", [live]),
-            make_record(2, "2026-07-08T17:31:30", [live]),
-            make_record(3, "2026-07-08T17:32:00", [live]),
-            make_record(4, "2026-07-08T17:32:30", [held]),
-            make_record(5, "2026-07-08T17:33:00", [held]),
+            make_record(1, "2026-07-08T17:31:00", [self.LIVE]),
+            make_record(2, "2026-07-08T17:31:30", [self.HELD]),
+            make_record(3, "2026-07-08T17:32:00", [self.HELD]),
+            make_record(4, "2026-07-08T17:32:30", [self.LIVE]),
+        ]
+        out, dropped = drop_stale_boxes(records)
+        assert dropped == 0
+        assert [r["detection_bboxes"] for r in out] == [
+            r["detection_bboxes"] for r in records
+        ]
+
+    def test_lone_conf0_box_at_the_end_is_kept(self):
+        records = [
+            make_record(1, "2026-07-08T17:31:00", [self.LIVE]),
+            make_record(2, "2026-07-08T17:31:30", [[0.1, 0.1, 0.2, 0.2, 0.0]]),
+        ]
+        _out, dropped = drop_stale_boxes(records)
+        assert dropped == 0
+
+    def test_split_all_records_reports_and_skips_stale_frames(self):
+        records = [
+            make_record(1, "2026-07-08T17:31:00", [self.LIVE]),
+            make_record(2, "2026-07-08T17:31:30", [self.LIVE[:4] + [0.5]]),
+            make_record(3, "2026-07-08T17:32:00", [self.LIVE[:4] + [0.4]]),
+            make_record(4, "2026-07-08T17:32:30", [self.HELD]),
+            make_record(5, "2026-07-08T17:33:00", [self.HELD]),
         ]
         out, stats = split_all_records(records)
         assert stats["stale_boxes_dropped"] == 2
