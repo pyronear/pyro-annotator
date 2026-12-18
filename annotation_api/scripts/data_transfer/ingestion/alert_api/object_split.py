@@ -64,56 +64,6 @@ def _frame_key(record: dict) -> str:
     return str(record["detection_id"])
 
 
-def drop_stale_boxes(sequence_records: List[dict]) -> Tuple[List[dict], int]:
-    """Drop the boxes the engine holds after the detector lost the smoke.
-
-    A held box has confidence exactly 0.0 and the same coordinates as a box
-    on the previous or next frame. Only the run of such frames at the END
-    of the sequence is cleaned: there the smoke is gone and the box frames
-    nothing. Held boxes in the middle (or at the start) are kept — checked
-    on the whole Localize queue, they often still frame clearly visible
-    smoke (e.g. annotator seq 1845). A repeated box with confidence > 0 is
-    a real re-detection and is never touched.
-    """
-    ordered = sorted(
-        sequence_records, key=lambda r: _parse_dt(r["detection_created_at"])
-    )
-
-    def boxes(record: dict) -> List[list]:
-        return (record.get("detection_bboxes") or []) + (
-            record.get("detection_others_bboxes") or []
-        )
-
-    coords = [{tuple(b[:4]) for b in boxes(r) if len(b) >= 5} for r in ordered]
-
-    def held(i: int, box: list) -> bool:
-        neighbours = set().union(*coords[max(0, i - 1) : i], *coords[i + 1 : i + 2])
-        return len(box) >= 5 and box[4] == 0 and tuple(box[:4]) in neighbours
-
-    # Start of the trailing run of frames that carry a held box.
-    tail = len(ordered)
-    while tail > 0 and any(held(tail - 1, b) for b in boxes(ordered[tail - 1])):
-        tail -= 1
-
-    dropped = 0
-    out: List[dict] = list(ordered[:tail])
-    for i in range(tail, len(ordered)):
-        record = ordered[i]
-        own = record.get("detection_bboxes") or []
-        others = record.get("detection_others_bboxes") or []
-        kept_own = [b for b in own if not held(i, b)]
-        kept_others = [b for b in others if not held(i, b)]
-        dropped += len(own) - len(kept_own) + len(others) - len(kept_others)
-        out.append(
-            {
-                **record,
-                "detection_bboxes": kept_own,
-                "detection_others_bboxes": kept_others,
-            }
-        )
-    return out, dropped
-
-
 def build_frames(sequence_records: List[dict]) -> Tuple[List[dict], Set[BoxKey]]:
     """Build `cluster_objects` frames plus the set of `bbox`-sourced box keys.
 
@@ -396,17 +346,9 @@ def split_all_records(
         # real drop stays distinguishable from the far commoner case of a
         # sequence the platform simply never scored.
         "dropped_temporal_scores": 0,
-        "stale_boxes_dropped": 0,
     }
 
-    grouped = {}
-    for sid, seq_records in group_records_by_sequence(records).items():
-        try:
-            grouped[sid], n_stale = drop_stale_boxes(seq_records)
-        except Exception:
-            # Unparseable timestamps: leave it whole, the split below falls back.
-            grouped[sid], n_stale = seq_records, 0
-        stats["stale_boxes_dropped"] += n_stale
+    grouped = group_records_by_sequence(records)
 
     # First pass: index every alert sequence's own bbox-sourced boxes so
     # siblings split out below can be checked against OTHER sequences' boxes.

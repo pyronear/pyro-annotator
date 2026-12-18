@@ -26,7 +26,7 @@ utilisée qu'en lecture.
 | Traînée qui dérive | Ne boxer que le panache dense rattaché au foyer, pas la traînée diffuse détachée. |
 | Frame où on ne voit pas clairement la fumée | « Non visible » (`Suppr`), **même si le modèle a détecté quelque chose**. Mieux vaut peu de boîtes que de la fausse fumée. |
 | Fumée très légère au début ou à la fin | Effacer la frame si elle n'est pas nette. |
-| Boîte figée du moteur **en fin de séquence** (confiance 0, mêmes coordonnées qu'à la frame d'avant ou d'après, jusqu'à la dernière frame) | Le modèle ne voit plus la fumée, le moteur a gardé sa dernière boîte. Elle n'encadre en général plus rien : « Non visible » (`Suppr`), sauf si la fumée est nette dans la planche. Une boîte figée **au milieu** de la séquence encadre souvent encore la fumée : la traiter comme une boîte normale. Voir « Boîtes figées » plus bas. |
+| Boîte où on ne voit rien (souvent une boîte figée du moteur : confiance 0, mêmes coordonnées qu'à la frame voisine) | Regarder chaque frame. Si la boîte n'encadre aucune fumée visible : « Non visible » (`Suppr`). Si la fumée se voit, même pâle : garder ou ajuster. Ne jamais supprimer sur la seule confiance ou position de la boîte. Voir « Boîtes figées » plus bas. |
 | Flag « missed smoke » | Chercher la 2e fumée et créer un objet (`Missed smoke? Yes` → `Add object`). Les `others_bboxes` de la détection indiquent où regarder. |
 | Deux objets = même fumée, instants différents | Les laisser séparés (un objet importé ne peut être ni supprimé ni fusionné). |
 | Deux objets = même fumée sur les mêmes frames | Garder un objet complet, effacer toutes les frames de l'autre, et le signaler. |
@@ -210,25 +210,25 @@ frames suivantes avec une confiance de 0.0 et exactement les mêmes
 coordonnées. Exemple : seq 1294 (alerte 52492), les 3 dernières frames ont la
 boîte `0.613, 0.381, 0.664, 0.469` et ne montrent plus rien.
 
-Ce qu'on a mesuré en décembre 2026 sur toute la file Localize (265 alertes,
-314 objets, 4828 frames) avec le visualiseur plus bas :
+Aucun filtre automatique ne les retire : **on décide à l'œil, frame par
+frame**. Boîte vide → « Non visible » ; fumée visible → on garde.
 
-- 366 frames ont une boîte figée (confiance 0, mêmes coordonnées qu'une
-  frame voisine). **130 sont en fin de séquence** : la boîte n'encadre plus
-  rien sur les exemples regardés (seq 1294, 1239, 1814, 1367).
-- **236 sont au milieu ou au début** : elles encadrent souvent une fumée bien
-  visible (seq 1845 frames 4, 5, 8 et 10 ; seq 1277 frames 4 et 5). Les
-  traiter comme des boîtes normales.
+Ce qu'on a vu en décembre 2026 sur toute la file Localize (265 alertes,
+314 objets, 4828 frames, 366 frames figées) :
+
+- **Figées en fin de séquence** (130 frames, 65 objets, toutes regardées) :
+  boîte vide pour 62 % des frames, douteuse pour 25 %, fumée encore nette
+  pour 13 % (seq 1308, 1455, 1442, 1443, 1844, 1848, 2036, 2126, 2135).
+- **Figées au milieu ou au début** (236 frames) : encadrent souvent une fumée
+  bien visible (seq 1845 frames 4, 5, 8 et 10 ; seq 1277 frames 4 et 5).
 - Boîte répétée **avec confiance > 0** : presque toujours une vraie fumée.
-  Ce n'est pas une boîte figée, ne pas y toucher.
 - Les mesures de contraste (Michelson, RMS, Weber boîte/anneau, texture
   passe-haut, corrélation avec la frame d'origine) ne séparent pas les cas :
-  l'horizon et les arbres faussent les scores. **Ne pas décider au
-  contraste, décider à l'œil** sur la planche (`sheet`, filtres plus haut).
+  l'horizon et les arbres faussent les scores. Elles ne servent à rien ici.
 
-Depuis la PR pyronear/pyro-annotator#445, l'import retire les boîtes figées
-de fin de séquence. Les séquences importées avant n'ont pas été nettoyées :
-il faut les traiter à la main avec la règle du tableau.
+Une boîte figée est donc un signal pour **regarder de près**, pas une raison
+de supprimer. Dans le doute (voile très pâle), zoomer avec les filtres de la
+planche et comparer avec la dernière frame où le modèle voyait la fumée.
 
 Repérer les frames figées d'un objet (lecture seule) :
 
@@ -251,8 +251,8 @@ effacée d'office : la regarder d'abord.
 ### Visualiseur de toute la file
 
 Une page par-dessus l'annotateur avec tous les objets de la file Localize qui
-ont des boîtes figées : bord rouge = figée en fin de séquence (ce que l'import
-retire), orange = figée au milieu (gardée), vert = boîte normale. Clic sur une
+ont des boîtes figées : bord rouge = figée en fin de séquence, orange = figée
+au milieu, vert = boîte normale. Les couleurs disent seulement où regarder. Clic sur une
 vignette = ouvre la frame dans l'éditeur. Compter environ une minute.
 
 ```js
