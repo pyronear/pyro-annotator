@@ -64,6 +64,53 @@ def _frame_key(record: dict) -> str:
     return str(record["detection_id"])
 
 
+def drop_stale_boxes(sequence_records: List[dict]) -> Tuple[List[dict], int]:
+    """Drop boxes the engine held over after the detector lost the smoke.
+
+    Signature: confidence exactly 0.0 AND the same coordinates as a box on
+    the previous or next frame. Visually checked on 30 prod sequences: the
+    box frames nothing in most of them (smoke drifted away or faded), and
+    only ~1 in 6 still frames visible smoke — the annotator re-draws those
+    in localization. Contrast metrics (Weber, texture, change vs the
+    origin frame) did not separate the two groups, so none is used. A
+    repeated box with confidence > 0 is a real re-detection and is kept.
+    """
+    ordered = sorted(
+        sequence_records, key=lambda r: _parse_dt(r["detection_created_at"])
+    )
+
+    def coords(record: dict) -> Set[Tuple[float, ...]]:
+        boxes = (record.get("detection_bboxes") or []) + (
+            record.get("detection_others_bboxes") or []
+        )
+        return {tuple(b[:4]) for b in boxes if len(b) >= 5}
+
+    frame_coords = [coords(r) for r in ordered]
+    dropped = 0
+    out: List[dict] = []
+    for i, record in enumerate(ordered):
+        neighbours = set().union(
+            *frame_coords[max(0, i - 1) : i], *frame_coords[i + 1 : i + 2]
+        )
+
+        def keep(box: list) -> bool:
+            return not (len(box) >= 5 and box[4] == 0 and tuple(box[:4]) in neighbours)
+
+        own = record.get("detection_bboxes") or []
+        others = record.get("detection_others_bboxes") or []
+        kept_own = [b for b in own if keep(b)]
+        kept_others = [b for b in others if keep(b)]
+        dropped += len(own) - len(kept_own) + len(others) - len(kept_others)
+        out.append(
+            {
+                **record,
+                "detection_bboxes": kept_own,
+                "detection_others_bboxes": kept_others,
+            }
+        )
+    return out, dropped
+
+
 def build_frames(sequence_records: List[dict]) -> Tuple[List[dict], Set[BoxKey]]:
     """Build `cluster_objects` frames plus the set of `bbox`-sourced box keys.
 
@@ -346,9 +393,17 @@ def split_all_records(
         # real drop stays distinguishable from the far commoner case of a
         # sequence the platform simply never scored.
         "dropped_temporal_scores": 0,
+        "stale_boxes_dropped": 0,
     }
 
-    grouped = group_records_by_sequence(records)
+    grouped = {}
+    for sid, seq_records in group_records_by_sequence(records).items():
+        try:
+            grouped[sid], n_stale = drop_stale_boxes(seq_records)
+        except Exception:
+            # Unparseable timestamps: leave it whole, the split below falls back.
+            grouped[sid], n_stale = seq_records, 0
+        stats["stale_boxes_dropped"] += n_stale
 
     # First pass: index every alert sequence's own bbox-sourced boxes so
     # siblings split out below can be checked against OTHER sequences' boxes.

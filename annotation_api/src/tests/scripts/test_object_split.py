@@ -6,6 +6,7 @@ from scripts.data_transfer.ingestion.alert_api.object_clustering import cluster_
 from scripts.data_transfer.ingestion.alert_api.object_split import (
     DEFAULT_ALERT_ID_BASE,
     build_frames,
+    drop_stale_boxes,
     build_single_track_annotation,
     select_primary_index,
     split_all_records,
@@ -37,14 +38,18 @@ def two_object_records():
 # as a third of real engine boxes do.
 SPLIT_PLUME_A = [0.102, 0.565, 0.113, 0.586, 0.0]
 SPLIT_PLUME_B = [0.107, 0.564, 0.119, 0.584, 0.0]
+# Neighbour frames shifted a little: an identical conf-0 box on adjacent
+# frames is a held-over engine box and is dropped (drop_stale_boxes).
+PLUME_BEFORE = [0.101, 0.566, 0.112, 0.587, 0.0]
+PLUME_AFTER = [0.103, 0.564, 0.114, 0.585, 0.0]
 
 
 def forked_plume_records():
     """One object whose middle frame carries two overlapping boxes."""
     return [
-        make_record(1, "2026-05-11T05:09:47", [SPLIT_PLUME_A]),
+        make_record(1, "2026-05-11T05:09:47", [PLUME_BEFORE]),
         make_record(2, "2026-05-11T05:09:57", [SPLIT_PLUME_A, SPLIT_PLUME_B]),
-        make_record(3, "2026-05-11T05:10:07", [SPLIT_PLUME_A]),
+        make_record(3, "2026-05-11T05:10:07", [PLUME_AFTER]),
     ]
 
 
@@ -135,8 +140,8 @@ class TestSplitSequenceRecords:
 
     def test_single_box_frames_are_left_untouched(self):
         groups = split_sequence_records(forked_plume_records())
-        assert groups[0].records[0]["detection_bboxes"] == [SPLIT_PLUME_A]
-        assert groups[0].records[2]["detection_bboxes"] == [SPLIT_PLUME_A]
+        assert groups[0].records[0]["detection_bboxes"] == [PLUME_BEFORE]
+        assert groups[0].records[2]["detection_bboxes"] == [PLUME_AFTER]
 
     def test_group_reports_its_same_frame_merge_count(self):
         groups = split_sequence_records(forked_plume_records())
@@ -224,6 +229,7 @@ class TestSplitAllRecords:
             "cross_deduped_siblings": 0,
             "same_frame_merges": 0,
             "dropped_temporal_scores": 0,
+            "stale_boxes_dropped": 0,
         }
         assert {r["sequence_id"] for r in out} == {
             47105,
@@ -544,3 +550,41 @@ class TestTemporalScoreAttribution:
         assert out
         for record in out:
             assert record.get("sequence_temporal_model_score") is None
+
+
+class TestDropStaleBoxes:
+    # Alert 52492 (annotator seq 1294): the detector lost the plume after
+    # 17:32:09 and the engine held its last box, conf 0.0, on the last frames.
+    def test_held_conf0_box_is_dropped_real_redetection_kept(self):
+        held = [0.613, 0.381, 0.664, 0.469, 0.0]
+        records = [
+            make_record(1, "2026-07-08T17:31:39", [[0.649, 0.401, 0.686, 0.468, 0.6]]),
+            make_record(2, "2026-07-08T17:32:09", [[0.649, 0.401, 0.686, 0.468, 0.55]]),
+            make_record(3, "2026-07-08T17:32:39", [held]),
+            make_record(4, "2026-07-08T17:33:08", [held]),
+            # a lone conf-0 box (no identical neighbour) is a real box
+            make_record(5, "2026-07-08T17:33:38", [[0.1, 0.1, 0.2, 0.2, 0.0]]),
+        ]
+        out, dropped = drop_stale_boxes(records)
+        assert dropped == 2
+        assert [r["detection_bboxes"] for r in out] == [
+            records[0]["detection_bboxes"],
+            records[1]["detection_bboxes"],
+            [],
+            [],
+            records[4]["detection_bboxes"],
+        ]
+
+    def test_split_all_records_reports_and_skips_stale_frames(self):
+        held = [0.613, 0.381, 0.664, 0.469, 0.0]
+        live = [0.60, 0.38, 0.66, 0.47, 0.5]
+        records = [
+            make_record(1, "2026-07-08T17:31:00", [live]),
+            make_record(2, "2026-07-08T17:31:30", [live]),
+            make_record(3, "2026-07-08T17:32:00", [live]),
+            make_record(4, "2026-07-08T17:32:30", [held]),
+            make_record(5, "2026-07-08T17:33:00", [held]),
+        ]
+        out, stats = split_all_records(records)
+        assert stats["stale_boxes_dropped"] == 2
+        assert sorted(r["detection_id"] for r in out) == [1, 2, 3]

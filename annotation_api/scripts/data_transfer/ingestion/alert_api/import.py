@@ -664,7 +664,8 @@ def import_day(
             f"({split_stats['sibling_objects']} sibling(s), "
             f"{split_stats['fallback_sequences']} fallback, "
             f"{split_stats['cross_deduped_siblings']} cross-deduped, "
-            f"{split_stats['same_frame_merges']} same-frame merge(s))[/]"
+            f"{split_stats['same_frame_merges']} same-frame merge(s), "
+            f"{split_stats['stale_boxes_dropped']} stale box(es) dropped)[/]"
         )
         # Anomaly, not a routine stat: printed only when it fires, so a dropped
         # verdict stays distinguishable from an alert API that sends no score.
