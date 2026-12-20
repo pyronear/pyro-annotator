@@ -205,3 +205,7 @@ make up     # Fresh start
 
 - [API](./annotation_api/README.md)
 - [Frontend](./frontend/README.md)
+
+## License
+
+[Apache 2.0](LICENSE).
