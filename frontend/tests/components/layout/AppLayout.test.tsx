@@ -19,6 +19,7 @@ vi.mock('@/hooks/useAnnotationCounts', () => ({
 }));
 
 let isManagerValue = false;
+let isAdminValue = false;
 let canLocalizeValue = true;
 
 vi.mock('@/store/useAuthStore', () => ({
@@ -26,12 +27,14 @@ vi.mock('@/store/useAuthStore', () => ({
     user: { username: 'tester' },
     logout: vi.fn(),
     isManager: () => isManagerValue,
+    isAdmin: () => isAdminValue,
     canLocalize: () => canLocalizeValue,
   }),
 }));
 
 beforeEach(() => {
   isManagerValue = false;
+  isAdminValue = false;
   canLocalizeValue = true;
 });
 
@@ -153,6 +156,26 @@ describe('AppLayout sidebar navigation', () => {
     expect(screen.queryByRole('menuitem', { name: /user management/i })).not.toBeInTheDocument();
   });
 
+  it('shows Tag Management in the user dropdown for admins', () => {
+    isAdminValue = true;
+    isManagerValue = true;
+    renderLayout();
+
+    fireEvent.click(screen.getByRole('button', { name: /open user menu/i }));
+
+    const tagManagementLink = screen.getByRole('menuitem', { name: /tag management/i });
+    expect(tagManagementLink).toHaveAttribute('href', '/tags');
+  });
+
+  it('does not show Tag Management to managers who are not admins', () => {
+    isManagerValue = true;
+    renderLayout();
+
+    fireEvent.click(screen.getByRole('button', { name: /open user menu/i }));
+
+    expect(screen.queryByRole('menuitem', { name: /tag management/i })).not.toBeInTheDocument();
+  });
+
   it('opens the user menu only via the menu button, not the user row', () => {
     renderLayout();
 
@@ -222,6 +245,9 @@ describe('AppLayout path-based nav highlighting', () => {
     ['/localize/5/9', '/localize'],
     ['/localize/done', '/localize/done'],
     ['/localize/done/5', '/localize/done'],
+    ['/guide', '/guide'],
+    ['/guide/how-annotation-works', '/guide'],
+    ['/guide/localization', '/guide'],
   ])('at %s the single active link is %s', (path, activeHref) => {
     const { container } = renderLayoutAt(path);
 
@@ -232,7 +258,7 @@ describe('AppLayout path-based nav highlighting', () => {
     expect(activeLinks[0]).toHaveAttribute('href', activeHref);
   });
 
-  it.each([['/'], ['/users'], ['/guide']])('at %s no nav link is active', path => {
+  it.each([['/'], ['/users']])('at %s no nav link is active', path => {
     const { container } = renderLayoutAt(path);
 
     const activeLinks = Array.from(container.querySelectorAll('a')).filter(a =>
@@ -265,5 +291,21 @@ describe('AppLayout localize nav visibility', () => {
 
     expect(screen.getByText('Localize')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /smoke/i })).toHaveAttribute('href', '/localize');
+  });
+});
+
+describe('AppLayout training nav', () => {
+  it('lists the User guide under a Training section, for every user', () => {
+    canLocalizeValue = false;
+    render(
+      <MemoryRouter>
+        <AppLayout>
+          <div>page content</div>
+        </AppLayout>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Training')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'User guide' })).toHaveAttribute('href', '/guide');
   });
 });

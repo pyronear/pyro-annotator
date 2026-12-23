@@ -28,13 +28,15 @@ frontend/src/
 │   ├── detection-annotation/    # Detection-level bbox annotation (canvas, image card, progress header)
 │   ├── detection-sequence/      # AlertFrameGrid, ViewToolbar
 │   ├── filters/                 # FalsePositiveFilter, ModelAccuracyFilter, SmokeTypeFilter, TabbedFilters, shared/
+│   ├── guide/                   # User guide: module cards, module page frame, ReadConfirmation ("I have read it")
 │   ├── layout/                  # AppLayout
 │   ├── sequence/                # SequencePlayer, SequenceReviewer, MediaControls, PlayerControls, MissedSmokePanel, MissedSmokeInstructionsModal
 │   ├── localize/                # LocalizeRail, LocalizeObjectRow, LocalizeMissedSmokeRow
 │   ├── localize/editor/         # LocalizeObjectEditor, BoxSourceRail, ObjectFilmstrip, FilmstripThumbnail, AcceptRemainingPopover, EditorShortcutsModal, sourceIdentity
 │   ├── sequence-annotation/     # AnnotationHeader, MissedSmokePanel, ObjectStatusStrip (accept popover's frame strip), ProcessingStageMessages
 │   ├── sequences/               # Table headers/rows + pagination for annotate / review queues, plus SequencesLegend
-│   └── ui/                      # NotificationBadge, NotificationSystem, PasswordField, ProgressIndicator
+│   ├── tags/                    # CreateTagModal, DeleteTagModal (Tag Management page)
+│   └── ui/                      # Button, Modal, TagPill, Tooltip, NotificationBadge, NotificationSystem, PasswordField, ProgressIndicator
 ├── hooks/
 │   ├── annotation/              # useDrawingCanvas
 │   └── *.ts                     # useAnnotationCounts, usePipelineStats, useCameras, useOrganizations, useSourceApis, useSequenceDetections, useDetectionImage, useImagePreloader, usePersistedFilters, usePersistedTabState
@@ -42,7 +44,9 @@ frontend/src/
 │   ├── LoginPage.tsx
 │   ├── HomePage.tsx
 │   ├── DashboardPage.tsx              # Pipeline dashboard (see docs/specs/2026-07-28-dashboard-taxonomy-redesign-design.md)
-│   ├── GuidePage.tsx                  # Field guide (/guide)
+│   ├── GuidePage.tsx                  # User guide hub (/guide): training module cards
+│   ├── GuideBasicsPage.tsx            # Field guide: pipeline + both passes (/guide/how-annotation-works)
+│   ├── GuideComingSoonPage.tsx        # Advanced trainings placeholders (/guide/classification, /guide/localization)
 │   ├── SequencesPage.tsx              # Annotate queue
 │   ├── SequencesPageWrapper.tsx       # Stage-parameterized list (annotated, etc.)
 │   ├── AnnotationInterface.tsx        # Annotate one sequence
@@ -92,7 +96,10 @@ provenance in the path: `/classify/:id` was entered from the queue,
 | `/localize/:sequenceId/object/:laneId` | `LocalizeAlertPage` with that object selected (child route; bare `/localize/:sequenceId` auto-redirects here for the first workable object; same under the `/localize/done` prefix) |
 | `/localize/:sequenceId/object/:laneId/:detectionId` | `LocalizeAlertPage` + `LocalizeObjectEditor` (child route, so the page is not remounted; same under the `/localize/done` prefix) |
 | `/users`                                   | `UserManagementPage`              |
+| `/tags`                                    | `TagManagementPage` (admins)      |
 | `/guide`                                   | `GuidePage`                       |
+| `/guide/how-annotation-works`             | `GuideBasicsPage`                 |
+| `/guide/classification`, `/guide/localization` | `GuideComingSoonPage`        |
 
 Old entity-named routes (`/sequences/*`, `/detections/*`, `/sequence-groups*`)
 redirect permanently — see `src/components/routing/legacyRedirects.tsx`.
@@ -145,6 +152,7 @@ Endpoints used: `/api/v1/sequences`, `/api/v1/detections`, `/api/v1/annotations/
 - Path alias `@/*` → `./src/*`.
 - TypeScript strict mode; `noUnusedLocals` / `noUnusedParameters` enabled — don't leave unused imports.
 - Annotation logic lives in `src/utils/annotation/` and `src/hooks/annotation/`. Prefer extending those modules over inlining canvas/keyboard/coordinate logic into components.
+- Buttons, modals and tag pills: use `components/ui/Button`, `Modal` (Headless UI Dialog) and `TagPill` rather than copying DESIGN.md class strings.
 - Notifications: use `src/utils/notification/toastUtils.ts` and the `NotificationSystem` UI — don't roll your own.
 - Dates: render every user-facing date through `src/utils/datetime.ts` — `formatDateTime` (`YYYY-MM-DD HH:mm`) or `formatDate` (`YYYY-MM-DD`), both viewer-local. Don't call `toLocaleString` / `toLocaleDateString` on a date; they render differently per browser locale.
 - Filter state: persisted via `usePersistedFilters` / `usePersistedTabState`.
