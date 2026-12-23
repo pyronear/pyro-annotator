@@ -15,6 +15,16 @@ import type { Tag, TagCreate } from '@/types/api';
 const TH =
   'px-4 py-3 text-left font-data text-eyebrow font-medium uppercase tracking-eyebrow text-haze';
 
+/** Every cached query whose rows carry the alerts' tag names. */
+const QUERIES_SHOWING_TAGS = [
+  QUERY_KEYS.TAGS,
+  ['classify-queue'],
+  ['classify-done'],
+  ['localization-queue'],
+  ['localize-done-queue'],
+  ['alert-detail'],
+];
+
 type MutationError = { detail?: string } | null;
 
 export default function TagManagementPage() {
@@ -29,10 +39,13 @@ export default function TagManagementPage() {
     queryFn: () => apiClient.getTags(),
   });
 
+  const refreshTags = () =>
+    QUERIES_SHOWING_TAGS.forEach(queryKey => queryClient.invalidateQueries({ queryKey }));
+
   const createMutation = useMutation({
     mutationFn: (payload: TagCreate) => apiClient.createTag(payload),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.TAGS });
+      refreshTags();
       setShowCreate(false);
     },
   });
@@ -40,7 +53,7 @@ export default function TagManagementPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: number) => apiClient.deleteTag(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.TAGS });
+      refreshTags();
       setTagToDelete(null);
     },
   });
