@@ -1,4 +1,5 @@
-import { clsx } from 'clsx';
+import { TagPill } from '@/components/ui/TagPill';
+import { Tooltip } from '@/components/ui/Tooltip';
 
 /** Pill text: names longer than this are cut and end with "...". */
 const TAG_PILL_MAX_CHARS = 5;
@@ -16,31 +17,17 @@ interface AlertTagPillsProps {
   empty?: React.ReactNode;
 }
 
-/**
- * The tags an alert carries, one neutral pill each (same colour whatever the
- * tag). Long names are cut; hovering a pill shows the full name.
- */
+/** The tags an alert carries. Long names are cut; hovering a pill shows the full name. */
 export function AlertTagPills({ tags, tooltip = 'above', empty = null }: AlertTagPillsProps) {
   if (!tags.length) return <>{empty}</>;
   return (
     <div className="flex flex-wrap gap-1">
       {tags.map(tag => (
-        <span
-          key={tag}
-          aria-label={tag}
-          className="group relative inline-flex cursor-help rounded-full bg-ash px-2 py-0.5 font-data text-[11px] font-medium text-char"
-        >
-          {shortTagName(tag)}
-          <span
-            role="tooltip"
-            className={clsx(
-              'pointer-events-none absolute left-0 z-10 hidden w-max max-w-[16rem] whitespace-normal rounded bg-char px-2 py-1 font-data text-xs font-normal text-white group-hover:block',
-              tooltip === 'above' ? 'bottom-full mb-1' : 'top-full mt-1'
-            )}
-          >
-            {tag}
-          </span>
-        </span>
+        <Tooltip key={tag} tip={tag} placement={tooltip}>
+          <TagPill aria-label={tag} tabIndex={0} className="cursor-help">
+            {shortTagName(tag)}
+          </TagPill>
+        </Tooltip>
       ))}
     </div>
   );
